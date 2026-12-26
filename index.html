@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   고양이를 부탁해 2: 집으로 가는 길 (Please Save the Cat 2)
-  Version: v4.2.1 (200 Stages Edition — QA 검증 반영: 모바일 가로모드 최적화·모달 실시간 다국어·ESC/배경닫기 보강)
+  Version: v4.2.2 (200 Stages Edition — 배포용 스테이지 순차 해금/잠금 적용: 이전 단계 클리어 시 다음 단계 오픈)
   - Stage 1~100: 기존 v3.3 스테이지 & 밸런스 100% 유지 (Ch.1~Ch.5)
   - Stage 101~200: 5개 신규 챕터(Ch.6~Ch.10) + 점진 해금 재미 요소 4종
     * Ch.6 (101~120) 벚꽃 언덕: 🐟 황금 생선 간식 + 🎨 고양이 스킨 옷장(4종) + 🌿 캣닙 터보 패드
@@ -15,7 +15,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>고양이를 부탁해 2: 집으로 가는 길 (Please Save the Cat 2) v4.2.1</title>
+  <title>고양이를 부탁해 2: 집으로 가는 길 (Please Save the Cat 2) v4.2.2</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
@@ -614,6 +614,14 @@
     }
     .stage-cell.current { background: #ffe0b2; border-color: #e65100; }
     .stage-cell.cleared { background: #fff8e1; border-color: #ffb300; }
+    .stage-cell.locked {
+      background: #efebe9;
+      border-color: #d7ccc8;
+      opacity: 0.68;
+      cursor: not-allowed;
+    }
+    .stage-cell.locked .stage-num { color: #8d6e63; }
+    .stage-cell.locked .stage-stars { font-size: 13px; letter-spacing: 0; }
     .stage-num { font-size: 16px; color: #4e342e; line-height: 1; }
     .stage-stars { font-size: 10px; margin-top: 3px; letter-spacing: -1px; }
     .stage-fish { font-size: 9px; font-weight: 800; margin-top: 2px; color: #a1887f; }
@@ -704,7 +712,7 @@
         <div class="hud-title-wrap">
           <div class="hud-title-row">
             <h1 id="hud-title" class="font-title hud-title">고양이를 부탁해 2</h1>
-            <span class="ver-badge">v4.2.1</span>
+            <span class="ver-badge">v4.2.2</span>
           </div>
           <div class="hud-stage-row">
             <span id="hud-stage-badge" class="hud-stage-badge">Stage 1</span>
@@ -773,7 +781,7 @@
       <!-- 타이틀 오버레이 -->
       <div id="overlay-title" class="overlay">
         <div class="wood-panel">
-          <div class="pill-tag">v4.2.1 · 200 STAGES</div>
+          <div class="pill-tag">v4.2.2 · 200 STAGES</div>
           <div class="panel-emoji">🐱🏡</div>
           <h2 id="title-main" class="font-title panel-h2">고양이를 부탁해 2</h2>
           <p id="title-sub" class="font-title panel-sub">집으로 가는 길</p>
@@ -929,7 +937,7 @@
       // =========================================================================
       // 1. 기본 상수, 광고 설정 및 개발자 알림 설정 (v4.0)
       // =========================================================================
-      const GAME_VERSION = 'v4.2.1';
+      const GAME_VERSION = 'v4.2.2';
       const WORLD_W = 880;
       const WORLD_H = 520;
       const CAT_R = 22;
@@ -1088,6 +1096,7 @@
           skinEquipped: '장착 중 ✓',
           skinEquip: '장착하기',
           skinLocked: '잠김 🔒',
+          stageLockedToast: (prevNum) => `🔒 ${prevNum}단계를 먼저 클리어하면 열려요!`,
           skinChanged: (name) => `🐱 [${name}] 스킨으로 갈아입었어요!`,
           skinUnlockedToast: (name) => `🎉 새 스킨 해금! [${name}]`,
           unlock101: '🌸 Ch.6 벚꽃 언덕! 🌿 캣닙 터보 & 🐟 황금 생선이 열렸어요!',
@@ -1150,6 +1159,7 @@
           skinEquipped: 'Equipped ✓',
           skinEquip: 'Equip',
           skinLocked: 'Locked 🔒',
+          stageLockedToast: (prevNum) => `🔒 Clear Stage ${prevNum} first to unlock!`,
           skinChanged: (name) => `🐱 Equipped [${name}] skin!`,
           skinUnlockedToast: (name) => `🎉 New Skin Unlocked! [${name}]`,
           unlock101: '🌸 Ch.6 Cherry Hill! 🌿 Catnip Turbo & 🐟 Golden Fish unlocked!',
@@ -3132,6 +3142,17 @@
         lastStage: 0
       };
 
+      function isStageUnlocked(idx) {
+        if (idx <= 0) return true;
+        return (progress.stars[idx] || 0) > 0 || (progress.stars[idx - 1] || 0) > 0;
+      }
+      function getHighestUnlockedStage() {
+        let highest = 0;
+        for (let i = 0; i < STAGES.length; i++) {
+          if (isStageUnlocked(i)) highest = i;
+        }
+        return highest;
+      }
       function loadProgress() {
         try {
           let raw = localStorage.getItem(STORAGE_KEY);
@@ -3145,8 +3166,9 @@
               progress.cleared200 = !!parsed.cleared200;
               progress.grandClearNotified = !!parsed.grandClearNotified;
               progress.grandClear200Notified = !!parsed.grandClear200Notified;
+              const maxOpen = getHighestUnlockedStage();
               progress.lastStage = Number.isInteger(parsed.lastStage)
-                ? Math.max(0, Math.min(STAGES.length - 1, parsed.lastStage))
+                ? Math.max(0, Math.min(maxOpen, parsed.lastStage))
                 : 0;
             }
           }
@@ -3456,11 +3478,15 @@
           const stars = progress.stars[i] || 0;
           const fishGot = progress.fish[i] || 0;
           const fishTotal = (STAGES[i].fishes || []).length;
+          const unlocked = isStageUnlocked(i);
           const isCur = i === stageIdx;
           const btn = document.createElement('button');
-          btn.className = `game-btn stage-cell ${isCur ? 'current' : stars > 0 ? 'cleared' : ''}`;
-          const starStr = [0, 1, 2].map(k => (k < stars ? '⭐' : '☆')).join('');
-          const fishHtml = fishTotal > 0
+          btn.className = `game-btn stage-cell ${!unlocked ? 'locked' : isCur ? 'current' : stars > 0 ? 'cleared' : ''}`;
+          btn.setAttribute('aria-disabled', unlocked ? 'false' : 'true');
+          const starStr = unlocked
+            ? [0, 1, 2].map(k => (k < stars ? '⭐' : '☆')).join('')
+            : '🔒';
+          const fishHtml = (unlocked && fishTotal > 0)
             ? `<span class="stage-fish ${fishGot >= fishTotal ? 'full' : ''}">🐟${fishGot}/${fishTotal}</span>`
             : '';
           btn.innerHTML = `
@@ -3469,6 +3495,11 @@
             ${fishHtml}
           `;
           btn.addEventListener('click', () => {
+            if (!unlocked) {
+              SFX.bump && SFX.bump();
+              showToast(t.stageLockedToast(i));
+              return;
+            }
             elOverlayStages.classList.add('hidden');
             loadStage(i, false);
           });
